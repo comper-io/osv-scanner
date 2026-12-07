@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"time"
 
 	scalibr "github.com/google/osv-scalibr"
 	"github.com/google/osv-scalibr/artifact/image/layerscanning/image"
@@ -51,6 +52,9 @@ type ScannerActions struct {
 	CallAnalysisStates map[string]bool
 	ShowAllPackages    bool
 	ShowAllVulns       bool
+	// IncludeManifestDependencies enables extractors that infer concrete package
+	// versions directly from manifest constraints, such as package.json.
+	IncludeManifestDependencies bool
 
 	// local databases
 	CompareOffline    bool
@@ -66,6 +70,15 @@ type ScannerActions struct {
 
 	// Deprecated: in favor of LockfilePaths
 	SBOMPaths []string
+
+	// Git repository scanning
+	Repo       string
+	RepoCommit string
+
+	// VulnPublishedCutoff, when non-zero, is used to filter out
+	// vulnerabilities that were not yet publicly known at or before
+	// this point in time.
+	VulnPublishedCutoff time.Time
 }
 
 type ExperimentalScannerActions struct {
