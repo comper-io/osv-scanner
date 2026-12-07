@@ -102,6 +102,22 @@ func getPlugins(
 			},
 		},
 	})
+	pluginSpecific = append(pluginSpecific,
+		&cpb.PluginSpecificConfig{
+			Config: &cpb.PluginSpecificConfig_GoMod{
+				GoMod: &cpb.GoModConfig{
+					IncludeStdlib: true,
+				},
+			},
+		},
+		&cpb.PluginSpecificConfig{
+			Config: &cpb.PluginSpecificConfig_GoWork{
+				GoWork: &cpb.GoWorkConfig{
+					IncludeStdlib: true,
+				},
+			},
+		},
+	)
 
 	var finalScalibrConfig *config.PluginConfig
 	if scalibrConfig != nil {
