@@ -19,6 +19,7 @@ import (
 	"github.com/google/osv-scanner/v2/pkg/models"
 	"github.com/google/osv-scanner/v2/pkg/osvscanner"
 	"github.com/ossf/osv-schema/bindings/go/osvschema"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/urfave/cli/v3"
 )
 
@@ -99,8 +100,9 @@ func Command(stdout, stderr io.Writer, clientFactories scalibrconfig.ClientFacto
 			}
 			osvlocal.EnableSharedDatabaseCache(scannerAction.ScalibrConfig)
 
-			http.HandleFunc("/scan", handleScan(scannerAction))
-			http.HandleFunc("/summaries", handleSummaries(scannerAction))
+			http.HandleFunc("/scan", instrument("/scan", requestDeadline, handleScan(scannerAction)))
+			http.HandleFunc("/summaries", instrument("/summaries", requestDeadline, handleSummaries(scannerAction)))
+			http.Handle("/metrics", promhttp.Handler())
 
 			cmdlogger.Infof("Server starting on %s", addr)
 			cmdlogger.Infof("To scan a repo: curl -X POST -d '{\"repo\": \"/path/to/repo\"}' http://%s/scan", addr)
@@ -113,20 +115,14 @@ func Command(stdout, stderr io.Writer, clientFactories scalibrconfig.ClientFacto
 }
 
 func handleScan(baseAction osvscanner.ScannerActions) http.HandlerFunc {
-	return handleScanWithScanner(baseAction, osvscanner.DoScan)
+	return handleScanWithScanner(baseAction, osvscanner.DoScanContext)
 }
 
 func handleScanWithScanner(
 	baseAction osvscanner.ScannerActions,
-	scan func(osvscanner.ScannerActions) (models.VulnerabilityResults, error),
+	scan func(context.Context, osvscanner.ScannerActions) (models.VulnerabilityResults, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		started := time.Now()
-		cmdlogger.Infof("Started request method=%s path=%s", r.Method, r.URL.Path)
-		defer func() {
-			cmdlogger.Infof("Completed request method=%s path=%s duration=%s", r.Method, r.URL.Path, time.Since(started))
-		}()
-
 		if r.Method != http.MethodPost {
 			http.Error(w, "Only POST allowed", http.StatusMethodNotAllowed)
 			return
@@ -185,7 +181,10 @@ func handleScanWithScanner(
 			action.IncludeManifestDependencies = true
 		}
 
-		results, err := scan(action)
+		results, err := scan(r.Context(), action)
+		if writeContextError(w, r) {
+			return
+		}
 		// We still want to return results even if vulnerabilities are found
 		if err != nil && err != osvscanner.ErrVulnerabilitiesFound && err != osvscanner.ErrNoPackagesFound {
 			http.Error(w, "Scan failed: "+err.Error(), http.StatusInternalServerError)
