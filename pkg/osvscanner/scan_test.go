@@ -1,6 +1,7 @@
 package osvscanner
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,7 +74,7 @@ func TestScanIncludesPackageJSONDependencies(t *testing.T) {
 		DefaultConfig: scanconfig.Config{},
 		ConfigMap:     make(map[string]scanconfig.Config),
 	}
-	inv, _, err := scan(ExternalAccessors{}, ScannerActions{
+	inv, _, err := scan(context.Background(), ExternalAccessors{}, ScannerActions{
 		DirectoryPaths:              []string{dir},
 		Recursive:                   true,
 		PluginNetworkDisabled:       true,

@@ -129,6 +129,10 @@ var ErrAPIFailed = errors.New("API query failed")
 
 // DoScan performs the osv scanner action, with optional reporter to output information
 func DoScan(actions ScannerActions) (models.VulnerabilityResults, error) {
+	return DoScanContext(context.Background(), actions)
+}
+
+func DoScanContext(ctx context.Context, actions ScannerActions) (models.VulnerabilityResults, error) {
 	// --- Sanity check flags ----
 	// TODO(v2): Move the logic of the offline flag changing other flags into here from the main.go/scan.go
 	if actions.CompareOffline {
@@ -162,7 +166,7 @@ func DoScan(actions ScannerActions) (models.VulnerabilityResults, error) {
 	defer cleanup()
 
 	// ----- Perform Scanning -----
-	packagesAndFindings, filterAnno, err := scan(accessors, actions, scalibrConfig, &scanResults.ConfigManager)
+	packagesAndFindings, filterAnno, err := scan(ctx, accessors, actions, scalibrConfig, &scanResults.ConfigManager)
 	if err != nil {
 		return models.VulnerabilityResults{}, err
 	}

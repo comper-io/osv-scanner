@@ -195,6 +195,7 @@ func countNotEnrichersOrAnnotators(plugins []plugin.Plugin) int {
 
 // scan essentially converts ScannerActions into imodels.ScanResult by performing the extractions
 func scan(
+	ctx context.Context,
 	accessors ExternalAccessors,
 	actions ScannerActions,
 	scalibrConfig *config.PluginConfig,
@@ -249,7 +250,7 @@ func scan(
 			recursive = true
 		}
 
-		sr := scanner.Scan(context.Background(), &scalibr.ScanConfig{
+		sr := scanner.Scan(ctx, &scalibr.ScanConfig{
 			Plugins:               append(plugin.FilterByCapabilities(plugins, &capabilities), gitDirectPlugin),
 			Capabilities:          &capabilities,
 			ScanRoots:             []*fs.ScanRoot{{FS: gitFS, Path: ""}},
@@ -404,7 +405,7 @@ SBOMLoop:
 
 	// For each root, run scalibr's scan() once.
 	for root, paths := range rootMap {
-		sr := scanner.Scan(context.Background(), &scalibr.ScanConfig{
+		sr := scanner.Scan(ctx, &scalibr.ScanConfig{
 			Plugins:               filteredPlugins,
 			Capabilities:          &capabilities,
 			ScanRoots:             fs.RealFSScanRoots(root),

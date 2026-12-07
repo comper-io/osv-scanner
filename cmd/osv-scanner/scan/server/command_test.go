@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,12 +16,13 @@ import (
 	"github.com/google/osv-scanner/v2/pkg/models"
 	"github.com/google/osv-scanner/v2/pkg/osvscanner"
 	"github.com/ossf/osv-schema/bindings/go/osvschema"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestHandleScanFiles(t *testing.T) {
 	var uploadRoot string
-	scan := func(action osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
+	scan := func(_ context.Context, action osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
 		if !action.Recursive {
 			t.Error("uploaded file scan is not recursive")
 		}
@@ -97,7 +99,7 @@ func TestHandleScanRejectsInvalidFileRequests(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/scan", strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
-			handleScanWithScanner(osvscanner.ScannerActions{}, func(osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
+			handleScanWithScanner(osvscanner.ScannerActions{}, func(context.Context, osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
 				t.Fatal("scan called for invalid request")
 				return models.VulnerabilityResults{}, nil
 			}).ServeHTTP(rec, req)
@@ -110,7 +112,7 @@ func TestHandleScanRejectsInvalidFileRequests(t *testing.T) {
 }
 
 func TestHandleScanRepoRemainsSupported(t *testing.T) {
-	scan := func(action osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
+	scan := func(_ context.Context, action osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
 		if action.Repo != "/repo" || action.RepoCommit != "abc123" {
 			t.Errorf("repo action = (%q, %q), want (/repo, abc123)", action.Repo, action.RepoCommit)
 		}
@@ -191,7 +193,7 @@ func TestHandleSummariesScansOnceAndPreservesDateOrder(t *testing.T) {
 	}}}
 
 	scanCalls := 0
-	scan := func(action osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
+	scan := func(_ context.Context, action osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
 		scanCalls++
 		if !action.VulnPublishedCutoff.IsZero() {
 			t.Errorf("VulnPublishedCutoff = %v, want zero", action.VulnPublishedCutoff)
@@ -240,7 +242,7 @@ func TestHandleSummariesRejectsInvalidRequests(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/summaries", strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
-			handleSummariesWithScanner(osvscanner.ScannerActions{}, func(osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
+			handleSummariesWithScanner(osvscanner.ScannerActions{}, func(context.Context, osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
 				t.Fatal("scan called for invalid request")
 				return models.VulnerabilityResults{}, nil
 			}).ServeHTTP(rec, req)
@@ -249,5 +251,57 @@ func TestHandleSummariesRejectsInvalidRequests(t *testing.T) {
 				t.Errorf("status = %d, want %d; body: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestRequestDeadlineCutsOffBlockedScan(t *testing.T) {
+	blocked := func(ctx context.Context, _ osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
+		<-ctx.Done()
+		return models.VulnerabilityResults{}, nil
+	}
+	handlers := map[string]http.HandlerFunc{
+		"/scan":      handleScanWithScanner(osvscanner.ScannerActions{}, blocked),
+		"/summaries": handleSummariesWithScanner(osvscanner.ScannerActions{}, blocked),
+	}
+
+	for path, handler := range handlers {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"repo":"/repo","dates":["2024-01-01"]}`))
+			rec := httptest.NewRecorder()
+			instrument(path, 20*time.Millisecond, handler).ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusGatewayTimeout {
+				t.Errorf("status = %d, want %d; body: %s", rec.Code, http.StatusGatewayTimeout, rec.Body.String())
+			}
+			if got := testutil.ToFloat64(requestsTotal.WithLabelValues(path, "504")); got != 1 {
+				t.Errorf("requests_total{code=504} = %v, want 1", got)
+			}
+			if got := testutil.ToFloat64(requestsInFlight.WithLabelValues(path)); got != 0 {
+				t.Errorf("requests_in_flight = %v, want 0", got)
+			}
+		})
+	}
+}
+
+func TestClientDisconnectCancelsScan(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	scan := func(scanCtx context.Context, _ osvscanner.ScannerActions) (models.VulnerabilityResults, error) {
+		if age := oldestRequestAge(); age <= 0 {
+			t.Errorf("oldestRequestAge() = %v during a request, want > 0", age)
+		}
+		cancel()
+		<-scanCtx.Done()
+
+		return models.VulnerabilityResults{}, scanCtx.Err()
+	}
+	req := httptest.NewRequest(http.MethodPost, "/scan", strings.NewReader(`{"repo":"/repo"}`)).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	instrument("/scan", time.Minute, handleScanWithScanner(osvscanner.ScannerActions{}, scan)).ServeHTTP(rec, req)
+
+	if rec.Code != statusClientClosedRequest {
+		t.Errorf("status = %d, want %d", rec.Code, statusClientClosedRequest)
+	}
+	if age := oldestRequestAge(); age != 0 {
+		t.Errorf("oldestRequestAge() = %v after the request, want 0", age)
 	}
 }
