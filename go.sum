@@ -112,8 +112,8 @@ github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJ
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
 github.com/cloudflare/circl v1.6.4 h1:pOXuDTCEYyzydgUpQ0CQz3LsinKjiSk6nNP5Lt5K64U=
 github.com/cloudflare/circl v1.6.4/go.mod h1:YxarevkLlbaHuWsxG6vmYNWBEsSp4pnp7j+4VljMavY=
-github.com/comper-io/osv-scalibr v0.5.4-comper h1:7cP2E8YTbkVN3PEpo5zltideRHWpWAHkClKZ5DNLzxE=
-github.com/comper-io/osv-scalibr v0.5.4-comper/go.mod h1:jVSIedZChfwJEyPhXgdP4RA3V3WzRHdyLrUFrXXTj3w=
+github.com/comper-io/osv-scalibr v0.5.4-comper.1 h1:kzkgjmJUyCrsmIN31OUTtACxa91h6KwVMWlcbMx4wHM=
+github.com/comper-io/osv-scalibr v0.5.4-comper.1/go.mod h1:jVSIedZChfwJEyPhXgdP4RA3V3WzRHdyLrUFrXXTj3w=
 github.com/compose-spec/compose-go/v2 v2.16.1 h1:xuEQu32ghB2AK023Beumm//K8bz8u1AHC9P0zKp8jlw=
 github.com/compose-spec/compose-go/v2 v2.16.1/go.mod h1:Q1+qtN4vhzEjGrnqRtzx1xa8raDZQlMUe3WJxndYNiQ=
 github.com/containerd/cgroups/v3 v3.1.3 h1:eUNflyMddm18+yrDmZPn3jI7C5hJ9ahABE5q6dyLYXQ=
