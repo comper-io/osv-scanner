@@ -15,6 +15,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -60,20 +61,14 @@ type requestedSummaryDate struct {
 }
 
 func handleSummaries(baseAction osvscanner.ScannerActions) http.HandlerFunc {
-	return handleSummariesWithScanner(baseAction, osvscanner.DoScan)
+	return handleSummariesWithScanner(baseAction, osvscanner.DoScanContext)
 }
 
 func handleSummariesWithScanner(
 	baseAction osvscanner.ScannerActions,
-	scan func(osvscanner.ScannerActions) (models.VulnerabilityResults, error),
+	scan func(context.Context, osvscanner.ScannerActions) (models.VulnerabilityResults, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		started := time.Now()
-		cmdlogger.Infof("Started request method=%s path=%s", r.Method, r.URL.Path)
-		defer func() {
-			cmdlogger.Infof("Completed request method=%s path=%s duration=%s", r.Method, r.URL.Path, time.Since(started))
-		}()
-
 		if r.Method != http.MethodPost {
 			http.Error(w, "Only POST allowed", http.StatusMethodNotAllowed)
 			return
@@ -140,7 +135,10 @@ func handleSummariesWithScanner(
 			action.IncludeManifestDependencies = true
 		}
 
-		results, err := scan(action)
+		results, err := scan(r.Context(), action)
+		if writeContextError(w, r) {
+			return
+		}
 		if err != nil && err != osvscanner.ErrVulnerabilitiesFound && err != osvscanner.ErrNoPackagesFound {
 			http.Error(w, "Scan failed: "+err.Error(), http.StatusInternalServerError)
 			return
@@ -150,9 +148,7 @@ func handleSummariesWithScanner(
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(resp); err != nil {
 			cmdlogger.Errorf("Failed to encode summaries: %v", err)
-			return
 		}
-		cmdlogger.Infof("Returned %d summaries in %.3f seconds", len(resp.Summaries), time.Since(started).Seconds())
 	}
 }
 
